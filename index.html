@@ -143,8 +143,6 @@ table.units th{font-weight:500;color:var(--mute)}
 .exagnote{margin:6px 0 0}
 .exagnote .exag{margin:0 4px 0 0}
 .oddwarn{border:2px solid var(--ink);padding:8px 10px;font-size:13.5px;font-weight:500;margin-top:8px;background:var(--soft)}
-.review mark.nick{display:block;border:0;font-weight:400;color:var(--mute);font-size:13px;background:none;margin:2px 0}
-.review mark.nick::after{content:' · 닉네임으로 보임'}
 .review mark.fut{border-bottom:2px dotted var(--mute);font-weight:400}   /* 12/01 기대·호재 구절: 평가에 안 쓴 부분 */
 .ai .futline{margin-top:3px;color:var(--mute)}
 .ai .replyline{margin-top:3px}
@@ -3440,7 +3438,7 @@ function runOcr(){
   }).then(function(){
     if(!ocr||ocr.token!==token) return;            // 그 사이 그림을 닫았거나 다른 그림을 올림
     var mg=mergeOcrRaws(job.imgs.map(function(im){return im.raw}));
-    var st=structureOcr(mg.raw), fx=fixOcrTypos(st.text), text=fx.text, odd=ocrOddTokens(text);
+    var st=structureOcr(mg.raw), fx=fixOcrTypos(st.text), text=stripNicks(fx.text), odd=ocrOddTokens(text);   // 12/09 붙여넣기 칸에도 남은 닉네임을 넣지 않음
     job.dropped=st.dropped;
     if(text.replace(/\s/g,'').length<10){
       job.stage='error'; job.msg='글자를 거의 찾지 못했다. 후기 부분을 고르거나 글자가 크게 보이게 다시 캡처한다.'; refreshOcr(); return;
@@ -3507,6 +3505,12 @@ function nickRanges(text){
   }
   return out;
 }
+/* 12/09 본인 결정: 닉네임은 아예 보여 주지 않는다. 남은 닉네임을 뺀 글(AI로 보낼 때, 새로 저장할 때) */
+function stripNicks(text){
+  var out='', pos=0;
+  nickRanges(text).forEach(function(n){ out+=text.slice(pos,n[0]); pos=n[1]; });
+  return out+text.slice(pos);
+}
 function highlight(text,a){
   var ranges=[];
   if(a) ITEMS.forEach(function(it){ var x=a.items[it[0]];
@@ -3515,10 +3519,10 @@ function highlight(text,a){
     if(x&&x.future){ var k=text.indexOf(x.future); if(k>=0) ranges.push([k,k+x.future.length,' class="fut"']); }   // 12/01 기대·호재 구절은 점선
   });
   exagBlocks(text).forEach(function(b){ ranges.push([b.at,b.at+b.phrase.length,' class="exag"']); });   // 12/02 과장 인정 구절
-  nickRanges(text).forEach(function(n){ ranges.push([n[0],n[1],' class="nick" title="닉네임으로 보이는 부분. 분석 근거로 쓰지 않는다"']); });   // 12/09 남은 닉네임은 본문과 줄을 나눔
+  nickRanges(text).forEach(function(n){ ranges.push([n[0],n[1],null]); });   // 12/09 본인 결정: 남은 닉네임은 화면에 보여 주지 않음
   ranges.sort(function(p,q){return p[0]-q[0]});
   var out='',pos=0;
-  ranges.forEach(function(r){ if(r[0]<pos) return; out+=esc(text.slice(pos,r[0]))+'<mark'+r[2]+'>'+esc(text.slice(r[0],r[1]))+'</mark>'; pos=r[1]; });
+  ranges.forEach(function(r){ if(r[0]<pos) return; out+=esc(text.slice(pos,r[0]))+(r[2]===null?'':'<mark'+r[2]+'>'+esc(text.slice(r[0],r[1]))+'</mark>'); pos=r[1]; });   // null: 숨기는 범위(닉네임)
   return out+esc(text.slice(pos));
 }
 function rateSelect(r,kind){
@@ -3617,7 +3621,7 @@ function bindDetail(c){
        !confirm('캡처 그림 전체에서 읽은 글을 고치지 않았다. 닉네임·아이디 같은 줄이 남아 있으면 그대로 저장되고, AI 분석 때 함께 보내진다.\n\n이대로 저장할까?')){
       msg.className='msg err'; msg.textContent='닉네임·아이디 같은 줄을 지운 뒤 다시 저장한다. 후기 본문만 드래그로 골라 다시 읽어도 된다.'; return;
     }
-    var m=maskText(ta.value.trim());
+    var m=maskText(stripNicks(ta.value.trim()));   // 12/09 [글]·[답글] 바로 뒤에 남은 닉네임은 저장하지 않음
     var pick=function(n){var el=document.querySelector('input[name='+n+']:checked'); return el?el.value:'언급 없음'};
     var r={id:uid(),code:c.code,text:m.text,masked:m.count,source:$('rvSrc').value,sourceNote:$('rvSrcNote').value.trim(),createdAt:new Date().toISOString(),
       ratings:{parking:{value:pick('rvPark'),src:'manual'},fee:{value:pick('rvFee'),src:'manual'}},analysis:null,amount:am};
@@ -3849,7 +3853,8 @@ function analyze(id){
   },1000);
   var use={prov:conf.prov,model:conf.model,key:conf.key,noThinkingCfg:false}, timeouts=0, formatErr=0;
   function once(){
-    return callAI(use,r.text).then(function(obj){ return checkAnalysis(obj,r.text); }).catch(function(e){
+    // 12/09 남은 닉네임은 AI로 보내지 않음(근거 문장 대조는 저장된 글 그대로)
+    return callAI(use,stripNicks(r.text)).then(function(obj){ return checkAnalysis(obj,r.text); }).catch(function(e){
       // 생각 수준 설정을 모델이 받지 않으면(400) 설정 없이 바로 다시 보냄
       if(e.status===400&&!use.noThinkingCfg&&/thinking/i.test(e.message)){ use.noThinkingCfg=true; return once(); }
       if(e.status===-2) timeouts++;
@@ -4251,7 +4256,7 @@ if(hasUrlState()) applyUrl({});   // 11/30 공유 링크로 열었으면 그 단
 initMap();
 window.DanjiFact={goHome:goHome,maskText:maskText,validateReview:validateReview,dataRating:dataRating,verdict:verdict,checkAnalysis:checkAnalysis,ui:ui,select:select,
   parseWon:parseWon,amountCheck:amountCheck,feeUnitFor:feeUnitFor,readAmount:readAmount,BY:BY,setGu:setGu,GUS:GUS,
-  findAmountHints:findAmountHints,cleanOcrText:cleanOcrText,structureOcr:structureOcr,fixOcrTypos:fixOcrTypos,nickRanges:nickRanges,exagBlocks:exagBlocks,reactLine:reactLine,nickHead:nickHead,ocrOddTokens:ocrOddTokens,isTimeLine:isTimeLine,buildPrompt:buildPrompt,ocrState:function(){return ocr},
+  findAmountHints:findAmountHints,cleanOcrText:cleanOcrText,structureOcr:structureOcr,fixOcrTypos:fixOcrTypos,nickRanges:nickRanges,stripNicks:stripNicks,exagBlocks:exagBlocks,reactLine:reactLine,nickHead:nickHead,ocrOddTokens:ocrOddTokens,isTimeLine:isTimeLine,buildPrompt:buildPrompt,ocrState:function(){return ocr},
   mergeOcrRaws:mergeOcrRaws,passFilter:passFilter,parseNum:parseNum,fFee:fFee,fPK:fPK,resetFilter:resetFilter,
   backupData:backupData,planImport:planImport,applyImport:function(p){ impPlan=p; applyImport(); },stateQuery:stateQuery,readUrl:readUrl,shareUrl:shareUrl,loadReviews:loadReviews};
 })();
