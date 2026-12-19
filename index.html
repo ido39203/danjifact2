@@ -2849,7 +2849,7 @@ function renderDetail(){
   var html='';
   html+='<h1 class="cx">'+esc(c.name)+'</h1><p class="addr">'+ICON.pin+' '+esc(c.address||c.jibun||'주소 없음')+'</p>';
   html+='<div class="sharebar"><button type="button" class="ghost" id="shareBtn">'+ICON.link+'이 단지 링크 복사</button><span class="sharemsg" id="shareMsg" aria-live="polite"></span></div>';   // 11/30 공유 링크
-  if(c.geo&&c.geo.check) html+='<div class="warn">지도 위치는 '+esc(c.geo.method)+' 검색 결과라 확인 필요</div>';
+  if(c.geo&&c.geo.check) html+='<div class="warn">'+(c.lat==null||c.lng==null?'좌표를 찾지 못해 지도에 핀이 없다':'지도 위치는 '+esc(c.geo.method)+' 검색 결과라 확인 필요')+'</div>';   // 12/20 T-113: 좌표 없는 곳 문구
   // 단지 정보
   html+='<section class="card"><h2>단지 정보 <span class="note">공공데이터 · '+esc(periodText(DATA.meta.feePeriod))+'(관리비) · 지하철은 카카오 지도 역 검색</span></h2>';
   html+='<div class="facts">'+
